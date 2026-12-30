@@ -20,16 +20,12 @@ SECTIONS
     /* that is the beginning of the region. */
     . = 0xffffffff80000000;
 
-
-
     /* Define a section to contain the Limine requests and assign it to its own PHDR */
     .limine_requests : {
         KEEP(*(.limine_requests_start))
         KEEP(*(.limine_requests))
         KEEP(*(.limine_requests_end))
     } :limine_requests
-
-
 
     /* Move to the next memory page for .text */
     . = ALIGN(CONSTANT(MAXPAGESIZE));
@@ -38,8 +34,6 @@ SECTIONS
         *(.text .text.*)
     } :text
 
-
-
     /* Move to the next memory page for .rodata */
     . = ALIGN(CONSTANT(MAXPAGESIZE));
 
@@ -47,15 +41,11 @@ SECTIONS
         *(.rodata .rodata.*)
     } :rodata
 
-
-
     /* Add a .note.gnu.build-id output section in case a build ID flag is added to the */
     /* linker command. */
     .note.gnu.build-id : {
         *(.note.gnu.build-id)
     } :rodata
-
-
 
     /* Move to the next memory page for .data */
     . = ALIGN(CONSTANT(MAXPAGESIZE));
@@ -64,18 +54,28 @@ SECTIONS
         *(.data .data.*)
     } :data
 
+    /* C++ global constructors / destructors (.init_array and .fini_array) */
+    /* Kept inside :data before .bss so .bss stays last in the segment. */
+    .init_array : ALIGN(8) {
+        __init_array_start = .;
+        KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*) SORT_BY_INIT_PRIORITY(.ctors.*)))
+        KEEP(*(.init_array .ctors))
+        __init_array_end = .;
+    } :data
 
+    .fini_array : ALIGN(8) {
+        __fini_array_start = .;
+        KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*) SORT_BY_INIT_PRIORITY(.dtors.*)))
+        KEEP(*(.fini_array .dtors))
+        __fini_array_end = .;
+    } :data
 
     /* NOTE: .bss needs to be the last thing mapped to :data, otherwise lots of */
     /* unnecessary zeros will be written to the binary. */
-    /* If you need, for example, .init_array and .fini_array, those should be placed */
-    /* above this. */
     .bss : {
         *(.bss .bss.*)
         *(COMMON)
     } :data
-
-
 
     /* Discard .note.* and .eh_frame* since they may cause issues on some hosts. */
     /DISCARD/ : {

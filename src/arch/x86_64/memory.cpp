@@ -1,4 +1,4 @@
-#include <memory.hpp>
+#include <kernel/memory.hpp>
 #include <stdint.h>
 
 extern "C" void* memcpy(void* __restrict dest, const void* __restrict src, size_t n) {

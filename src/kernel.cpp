@@ -1,62 +1,68 @@
-#include <memory.hpp>
 #include <limine_requests.hpp>
 
+#include <kernel/memory.hpp>
+#include <kernel/module.hpp>
+#include <kernel/module_manager.hpp>
 
-// Example from wiki
+#include <drivers/serial_api.hpp>
 
-// Scale an 8-bit colour channel value to the size the framebuffer gives the
-// channel and move it into place within a pixel.
-static uint32_t fb_channel(uint8_t value, uint8_t mask_size, uint8_t mask_shift) {
-    uint64_t max = ((uint64_t)1 << mask_size) - 1;
-    return (uint32_t)((value * max / 255) << mask_shift);
-}
+// #include <kernel/tty.h> // TODO
 
-// Build a pixel from 8-bit red, green and blue values following the channel
-// layout of the framebuffer.
-static uint32_t fb_pixel(struct limine_framebuffer *fb, uint8_t red, uint8_t green, uint8_t blue) {
-    return fb_channel(red, fb->red_mask_size, fb->red_mask_shift)
-         | fb_channel(green, fb->green_mask_size, fb->green_mask_shift)
-         | fb_channel(blue, fb->blue_mask_size, fb->blue_mask_shift);
-}
+// #include <stdio.h>  // TODO
 
-// Print a nice pattern to a framebuffer as an example.
-static void fb_pattern(struct limine_framebuffer *fb) {
-    volatile uint32_t *fb_ptr = static_cast<volatile uint32_t*>(fb->address);
-    for (size_t y = 0; y < fb->height; y++) {
-        for (size_t x = 0; x < fb->width; x++) {
-            uint8_t nX = x * 255 / fb->width;
-            uint8_t nY = y * 255 / fb->height;
-            fb_ptr[y * (fb->pitch / 4) + x] = fb_pixel(fb, 0, nY, nX);
+
+
+extern "C" const kyte::kernel::modules::ModuleEntry g_serial_module_entry;
+
+namespace {
+
+    // It should panic instead, but we don't have a panic function yet.
+    
+    void on_essential_fail(const char* mod_name, kyte::kernel::modules::ModuleStatus reason) {
+        (void)mod_name;
+        (void)reason;
+        for (;;) {
+            asm volatile("cli; hlt");
         }
     }
-}
+
+} // <unnamed>
+
+
+
 
 
 extern "C" void kernel_main(void) {
 
+    // This is x86_64 code that should reside in the arch/ dir instead;
+    // but since this is a mainly x86 project, I'll deal with this later
 
     if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_rev) == false) hcf();
     if (framebuffer_req.response == NULL 
         || framebuffer_req.response->framebuffer_count < 1) hcf();
     
+    // ---
     
 
-    
-    // Example
+    using namespace kyte::kernel::modules;
 
-    // Print the pattern to every framebuffer.
-    for (uint64_t i = 0; i < framebuffer_req.response->framebuffer_count; i++) {
-        struct limine_framebuffer *framebuffer = framebuffer_req.response->framebuffers[i];
+    static ManagedServiceRegistry services;
+    static ModuleContext ctx{ .services = &services };
+    static KernelModuleManager mgr("x86_64", ctx);
+    mgr.set_panic_hook(&on_essential_fail);
 
-        // Ensure the framebuffer has 32-bit RGB pixels, the only kind we handle.
-        if (framebuffer->memory_model != LIMINE_FRAMEBUFFER_RGB || framebuffer->bpp != 32) {
-            hcf();
-        }
+    mgr.register_entry(g_serial_module_entry);
 
-        fb_pattern(framebuffer);
-    }
+    if (mgr.resolve_all() != ModuleStatus::Ok)
+        on_essential_fail("resolve_all", ModuleStatus::DependencyMissing);
+
+    if (mgr.init_all() != ModuleStatus::Ok)
+        on_essential_fail("init_all", ModuleStatus::InitFailed);
+
+    if (kyte::modules::SerialLease serial{ services, "kernel_main" }) 
+        serial->write("[kyte] serial_uart online\n");
+
 
     // We're done, just hang...
     hcf();
-
 }
